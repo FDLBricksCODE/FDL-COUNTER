@@ -1,0 +1,42 @@
+name: Build Frame Window Counter
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check scan algorithm
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic tests/test_scan.cpp -o /tmp/fw-tests
+          /tmp/fw-tests
+  build:
+    needs: core-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: Win64
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          target: ${{ matrix.target }}
+          build-config: Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameWindowCounter-${{ matrix.name }}
+          path: ${{ steps.build.outputs.build-output }}
+          if-no-files-found: error
