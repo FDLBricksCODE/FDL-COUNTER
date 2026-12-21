@@ -1,0 +1,7 @@
+build/
+.cache/
+*.geode
+*.dll
+*.so
+*.pdb
+.vscode/
