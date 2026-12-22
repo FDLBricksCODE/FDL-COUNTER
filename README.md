@@ -1,145 +1,201 @@
-# Frame Window Counter — v0.1.0
+# Frame Window Counter v0.2.0
 
-An original Geometry Dash timing-analysis mod inspired by the concept of counting
-input windows rather than counting 60 Hz frame-perfects.
+For **Geometry Dash 2.2081**, **Geode 5.11.2**. Windows x64 and Android64 build
+targets. Original 240 TPS full-route timing-window analyzer inspired by frame
+window counting videos, with your requested feedback palette and group labels.
 
-**Target:** Geometry Dash **2.2081**, Geode SDK **5.11.2**, Windows x64 and Android64
-build targets. This is source code, not a compiled or installable mod package.
-The standalone scan algorithm passes its synthetic acceptance tests; the native
-Geode integration still needs compilation and testing in GD.
+**This ZIP is source code, not an installable .geode package.** The standalone
+C++ tests pass; the MP3s decode successfully. A native build and runtime smoke
+test in the specified GD/Geode versions are still required.
 
-## Getting the installable mod
+## Build / install
 
-### GitHub Actions (no compiler setup required)
+### GitHub Actions (recommended)
 
-1. Create a GitHub repository and extract this zip. Upload **all the contents** of
-   the extracted folder to the repository root (not the outer folder).
-   Include the hidden `.github/workflows/build.yml` file. GitHub Actions requires
-   the workflow to be at that exact relative path.
-2. Open **Actions → Build Frame Window Counter → Run workflow** (a push also starts it).
-3. Wait for the Windows or Android64 build job to finish. Open its artifact
-   `FrameWindowCounter-Windows` or `FrameWindowCounter-Android64`.
-4. Download and extract the artifact, then put the resulting
-   `fdlbricks.frame-window-counter.geode` file in your GD installation's
-   `geode/mods` directory. On Android, import the package through Geode's mod installer.
-5. Restart Geometry Dash. **Do not rename the source zip to .geode.**
+1. Create a GitHub repository (or open your existing v0.1.0 repository).
+2. Extract this ZIP to the repository root. Copy or replace **all** contents,
+   including `.github/workflows/build.yml`, `resources/`, `src/`, and
+   `mod.json`. Commit the changes.
+3. Open **Actions > Build Frame Window Counter > Run workflow**. Pushing a
+   commit should also run the workflow automatically.
+4. Download the **FrameWindowCounter-Windows** or **FrameWindowCounter-Android64**
+   artifact once the build succeeds; extract the actual
+   `fdlbricks.frame-window-counter.geode` package.
+5. Close GD, place the .geode in `geode/mods` (or import it using Geode's installer
+   on Android), then restart GD.
 
-If the job fails, read the Actions log before installing. The workflow has not
-been run here; compatibility with the exact SDK must be verified there.
+If the build fails, inspect the Actions log. Do not copy the source ZIP into
+`geode/mods` or rename it to .geode.
 
-### Local Windows build
+### Local development
 
-Install the [Geode CLI and development dependencies](https://docs.geode-sdk.org/)
-and SDK **v5.11.2**; ensure `GEODE_SDK` points to that SDK. In this directory:
+Install the Geode CLI, platform compiler and CMake dependencies, set GEODE_SDK to
+the Geode v5.11.2 SDK, then run:
 
-```powershell
+```sh
 geode build
 ```
 
-The package/build directory is reported by the CLI. Alternatively use the CI route
-above (it selects the SDK declared in mod.json).
+## How to use
 
-## Using the counter
+The **FW** button on the GD main menu and pause menu opens the same custom
+control popup. There are Record, Scan, Replay, Stop and Export CSV buttons,
+speed and scan range controls, release/marker/ding/HUD toggles, HUD scale and a
+Sounds popup.
 
-Start a classic, non-practice level from the beginning. Disable Click Between
-Frames, Click on Steps, TPS bypass, noclip, randomization, macro/replay mods,
-speedhack and physics-changing mods. Do not start from a start position. Close
-other mods that may change input ordering, game state, or the pause screen.
+**From the main menu:** Record arms the next classic level you enter. Scan or
+Replay arms the respective operation for the saved level. Enter the same,
+unchanged level that produced the recording; a mismatch cancels the action
+rather than replaying on an unrelated level. Stop cancels an armed action.
 
-- **Record:** Pause and click Record. The mod resets to the beginning and records
-  jump button press/release transitions on the game's command ticks. Play to the
-  end in one attempt. Dying while recording discards the failed attempt and starts
-  a fresh tape on the normal retry. Reaching the end saves the tape in memory and
-  returns to the start. A recording may include separate P1/P2 inputs.
-- **Scan:** Pause and choose Scan. A baseline replay must reach the end before
-  any windows are counted. The scanner replays the whole recorded attempt
-  with one event shifted at a time, until it finds the first failure on either
-  side or reaches its configured search radius. Other inputs stay fixed.
-  It automatically restarts trials. Depending on level length, input count and
-  scan radius, this may take minutes or many hours. Start with a very short level
-  and a small radius while validating the mod.
-- **Replay:** Once scanned, replay the original route with the HUD accumulating
-  the corresponding measured windows at each recorded press or release. The
-  most recent window is shown in the detail line.
-- **Stop:** Cancel the current operation and return to the beginning. An already
-  finished recording is kept, but an interrupted scan is discarded.
-- **CSV:** Write scan data to `frame-windows.csv` in the mod's save directory.
-  It is also written automatically when scanning finishes. The last successful
-  export overwrites the previous CSV. Copy/rename it if you want to retain it.
+**In a level:** pause, select FW, choose an action, close the popup, then press
+Resume. The requested operation will apply on the next gameplay update.
 
-The tape and results are kept for the current PlayLayer only; exiting the level
-clears them. The CSV persists. A recording and scan operate as analysis runs,
-requesting test mode and bypassing the normal level-complete handler. This is
-not intended to earn progress or leaderboard credit; normal game statistics
-behavior has not been runtime-tested.
+1. Choose **Record** and finish a classic level in one uninterrupted attempt.
+   The recording starts at the beginning. Death clears only the failed attempt;
+   you can retry. No automatic completion progress is intended.
+2. Choose **Scan**. The original recording must reproduce a clear before any
+   windows are measured. Each trial shifts a single recorded input and checks
+   whether the full level still completes. Shift limits apply on each side.
+   Long levels and many events can take considerable time.
+3. Choose **Replay**. The original path is played back in analysis/test mode.
+   At every counted press or release, its grouped HUD row increases by one,
+   a matching colored animated ring appears at the player's location with the
+   **actual numerical frame-window width to its left**, and the group's MP3
+   plays. The ring expands/pulses and is removed after about 0.55 seconds.
+   The labels display actual widths (e.g. 5 or 6), not ranges.
+4. **Stop** cancels active analysis and returns to the start. In-level analysis
+   actions are queued until Resume.
+5. **Export CSV** writes `frame-windows.csv` to the mod save directory. A
+   successful scan exports this same file automatically.
 
-## Reading the HUD
+The most recent completed recording and successful scan are kept in
+`last-route.fwc` in the mod's save directory, even after exiting the level
+or restarting GD. A fingerprint of the level name, data and ID prevents
+automatic use against a different level. The newest completed recording
+replaces the previous saved route. An interrupted scan does not replace a
+previously successful persisted scan.
 
-- Rows 01 through 20 count measured, uncapped windows of those exact widths.
-- 21+ counts uncapped widths above 20.
-- CAPPED counts measured lower bounds limited by the search radius, separately
-  to avoid reporting them as exact. Replay displays a greater-or-equal prefix.
-- TOTAL counts all measured events, including capped ones.
-- The reddish 1–3 categories are the tightest timings.
+## HUD, circle and MP3 mapping
 
-One normal command step represents a nominal 1/240 s (about 4.167 ms).
-For a given event, the width is:
+The top-left HUD shows these **seven vertically stacked rows**, with each count
+starting at zero during replay:
+
+| Exact width | HUD row | Color | MP3 |
+|---|---|---|---|
+| 1 | 1: 0 | #fe6151 | d1.mp3 |
+| 2 | 2: 0 | #fdb551 | d2.mp3 |
+| 3 | 3: 0 | #fff57e | d3.mp3 |
+| 4 | 4: 0 | #ffffff | d4.mp3 |
+| 5 or 6 | 5-6: 0 | #87ed8e | d56.mp3 |
+| 7 or 8 | 7-8: 0 | #70c2fc | d78.mp3 |
+| 9–12 | 9-12: 0 | #767ef6 | d912.mp3 |
+
+All three feedback elements share one lookup table: the HUD, ring and MP3 use
+exactly the same group. Capped measurements and exact widths above 12 are not
+classified into these seven groups (no misleading color, ring or ding).
+They are retained in the CSV, which also lists the exact width, lower bound flag,
+nominal tick, milliseconds, action, player, and the group when known.
+
+The mod cannot know an input's survival window before measuring it, so markers
+and dings are emitted during **Replay**, not during the original recording or
+every trial of the scan. During scanning, the HUD shows measured group totals
+as trials finish. During replay it grows from zero at the recorded inputs.
+
+## Custom sounds
+
+Seven original short synthesized bell sounds are bundled as valid MP3 files.
+They are defaults, not sounds copied from NaN GD or another mod. The
+`Sounds...` popup has preview buttons for all seven groups, volume controls,
+and **Open MP3 folder**. On Android it displays the path instead.
+
+On the first open, the mod creates a `sounds` subfolder in its save directory
+and copies any missing default sounds into it. Existing custom MP3s are never
+overwritten. Replace the files in that folder, keeping the names exactly:
 
 ```
-window = successful earlier shifts + 1 (original input) + successful later shifts
+d1.mp3
+d2.mp3
+d3.mp3
+d4.mp3
+d56.mp3
+d78.mp3
+d912.mp3
 ```
 
-Example: an event at tick 100 succeeds at 98, 99, 100, 101 and fails at 97 and
-102. Its contiguous width is four steps. A different safe timing island beyond
-a failing tick is deliberately excluded. The scanner also prevents shifts
-that reverse the original order of presses/releases on the same key.
-A capped value is a lower bound, not an exact width.
+Use valid MPEG layer III audio. Restart GD after replacing files to avoid
+playing a cached FMOD sound. Delete an individual custom file to restore its
+default on the next popup open. To customize the built-in defaults before
+building, replace the matching files in the source project's `resources/`
+folder. `scripts/generate_dings.py` recreates the included original sounds
+(requires Python 3 and FFmpeg).
 
-The CSV includes event index, nominal tick and milliseconds, player, action,
-earlier/later bounds, width and a capped flag.
+## Speedhack
 
-## Important accuracy limits
+The popup controls **0.25x, 0.5x, 0.75x, 1x, 1.5x, 2x, 3x, 4x, 6x, 8x and
+10x** analysis speeds. Use the minus/plus buttons, or the 1x reset. The mod
+applies this to the game-update budget for Record, Scan, and Replay only.
+At speeds above 1x, larger budgets are split into normal-size game updates
+instead of one oversized delta. Normal levels and menu UI remain at vanilla
+speed; song playback and the sound effects' pitch are not speed-adjusted.
+High values can be CPU-intensive and precise playback still depends on a
+successful baseline replay. Use 1x while diagnosing timing discrepancies.
 
-This is a full-route, single-input-perturbation measurement, **conditional on
-the recorded route and all other unchanged input times**. It is not NaN GD's
-original tool, source, UI, or proprietary precision metric. It does not calculate
-sigma/second or fractional CBF timing windows. It cannot count a level's
-route-independent, objective difficulty: multiple paths or mutually dependent
-timings can give different results. The baseline verifies only that the selected
-recording can reproduce a completion, not that random level state is identical
-on every trial. Avoid random triggers and nondeterministic physics mods.
+## Measurement limits / validation
 
-This prototype rejects platformer/practice/test mode and half-step input timing.
-It uses a 10-second nominal tick timeout beyond the recorded ending. A shifted
-route that takes longer is treated as unsuccessful. The scanner runs at the
-game's ordinary speed, rather than attempting unsafe speedup or incomplete
-physics snapshots. It does not support checkpoint-only scans, persistence of
-the macro itself, automatic clicks outside the explicit scan/replay mode, or
-CBF.
+The result is **conditional on this particular recorded route** and every
+other input holding its recorded timing. It is not a universal or
+route-independent measurement of a level's difficulty. At nominal 240 TPS
+one command step is approximately 4.167 ms. The calculation is:
 
-## Verification
+```
+width = successful contiguous earlier shifts + 1 + contiguous later shifts
+```
 
-Standalone test:
+For example, earlier shifts -1 and -2 and later shift +1 succeed, while -3
+and +2 fail. The window equals 2+1+1 = 4 frames. A separate safe timing island
+past a failure is excluded. Same-key press/release order is preserved. If a
+window extends beyond the scan radius, it is marked capped and never counted
+as an exact width. Trials must reach the end within the recorded end tick
+plus a nominal ten-second allowance.
+
+Use classic, normal-mode levels started from the beginning. Disable CBF,
+Click on Steps, TPS bypass, noclip, macros, randomization, and other
+physics/input/speed-changing mods. Half-step input timing, platformer, practice
+mode and editor/start-position test runs are unsupported. Random triggers,
+nondeterministic game state, and different routes can produce different
+windows. This mod does not implement NaN GD's sigma/second metric or original
+proprietary code/UI. It requests GD's test-mode flag and bypasses the normal
+completion flow during analysis; completion/progress behavior still needs
+native smoke testing before relying on it.
+
+Run all SDK-independent tests:
+
 ```sh
 g++ -std=c++20 -Wall -Wextra -Werror -pedantic tests/test_scan.cpp -o fw-tests
 ./fw-tests
 ```
 
-Synthetic regression coverage includes baseline failure, contiguous widths,
-capped windows, press-only scans, key ordering, cross-key timing edits and
-histogram accumulation. A native smoke test is still required:
+Tests cover baseline failure, exact windows, capped values, press-only
+measurement, same-key input ordering, grouping/color/sound lookup, cumulative
+replay counts, route serialization and malformed/duplicate routes.
 
-1. Compile with the SDK and confirm mod loads and settings are visible.
-2. Test a short one-jump classic level in normal mode with other mods disabled.
-3. Record a completion; scan with radius 2 or 3; baseline must succeed.
-4. Confirm that a replay grows the histogram at the matching inputs and does
-   not grant completion progress.
-5. Compare the CSV width of a single jump with controlled manual tick variations.
-6. Confirm death, retry, pause, cancel, and returning to the menu do not crash.
-7. Test dual inputs, portals and long levels separately before relying on results.
+Native smoke-test checklist:
+- Build and launch in GD 2.2081 / Geode 5.11.2 with other gameplay mods disabled.
+- Open FW from the main menu and pause menu; verify every popup control.
+- Verify the seven default MP3 files play from the Sounds popup and replacing
+  one in the designated folder changes that sound after restart.
+- Record an easy short level, scan a small radius at 1x, verify baseline clears.
+- Replay and check each measured event (ring, label left of ring, exact color,
+  ding and grouped HUD increment). Verify normal completion is not credited.
+- Repeat at 0.5x and 2x, then test faster values. Compare the same route's scan
+  results to 1x; investigate any differences rather than trusting them.
+- Exit/reenter, verify the saved route is matched; arm Replay from main menu.
+- Test death, restart, pause/stop, wrong-level cancellation, and CSV export.
+- On Android64, test popup touches, sound paths and performance separately.
 
-## References used for version/API verification
-
-- Geode SDK release v5.11.2: https://github.com/geode-sdk/geode/releases/tag/v5.11.2
-- Official build workflow: https://github.com/geode-sdk/build-geode-mod
-- 2.2081 processCommands signature: https://gd-src.undefined0.dev/2.2081/GeometryDash.exe/GJBaseGameLayer__processCommands
+References checked for bindings / build setup:
+- SDK release: https://github.com/geode-sdk/geode/releases/tag/v5.11.2
+- Official CI action: https://github.com/geode-sdk/build-geode-mod
+- Popup API migration: https://github.com/geode-sdk/docs/blob/main/tutorials/migrate-v5.md
+- Resources API: https://github.com/geode-sdk/docs/blob/main/mods/resources.md
