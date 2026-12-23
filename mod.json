@@ -6,9 +6,9 @@
   },
   "id": "fdlbricks.frame-window-counter",
   "name": "Frame Window Counter",
-  "version": "v0.2.0",
+  "version": "v0.3.0",
   "developer": "FDLBricks",
-  "description": "240 TPS timing analysis with a main menu popup, seven grouped window counters, animated markers, custom MP3 cues and analysis speed controls.",
+  "description": "240 TPS timing-window analysis with a tintable 120x120 circle sprite, practice-checkpoint recording, seven grouped counters and MP3 cues.",
   "settings": {
     "enabled": {
       "type": "bool",
@@ -49,7 +49,7 @@
       "type": "bool",
       "name": "Show colored circles",
       "default": true,
-      "description": "Draw a ring and exact width beside the replayed player for each counted input."
+      "description": "Show the tintable resources/circle.png sprite beside each replayed player, with the exact window width on its left."
     },
     "ding-enabled": {
       "type": "bool",
@@ -86,7 +86,8 @@
       "resources/d4.mp3",
       "resources/d56.mp3",
       "resources/d78.mp3",
-      "resources/d912.mp3"
+      "resources/d912.mp3",
+      "resources/circle.png"
     ]
   }
 }

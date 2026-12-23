@@ -1,8 +1,8 @@
-# Frame Window Counter v0.2.0
+# Frame Window Counter v0.3.0
 
 For **Geometry Dash 2.2081**, **Geode 5.11.2**. Windows x64 and Android64 build
 targets. Original 240 TPS full-route timing-window analyzer inspired by frame
-window counting videos, with your requested feedback palette and group labels.
+window counting videos, with your requested feedback palette and group labels, a tintable 120x120 circle sprite, and practice-checkpoint recording.
 
 **This ZIP is source code, not an installable .geode package.** The standalone
 C++ tests pass; the MP3s decode successfully. A native build and runtime smoke
@@ -51,18 +51,21 @@ rather than replaying on an unrelated level. Stop cancels an armed action.
 **In a level:** pause, select FW, choose an action, close the popup, then press
 Resume. The requested operation will apply on the next gameplay update.
 
-1. Choose **Record** and finish a classic level in one uninterrupted attempt.
-   The recording starts at the beginning. Death clears only the failed attempt;
-   you can retry. No automatic completion progress is intended.
+1. Choose **Record** and finish a classic level. In normal mode the recording
+   starts at the beginning; death clears the failed take so you can retry.
+   In **Practice Mode**, recording starts from the last saved checkpoint. If
+   you die or restart, only that take is cleared and the game retries from the
+   checkpoint. Finish the level from that checkpoint to save the input tape.
+   Practice recordings are tagged separately from normal-mode recordings.
 2. Choose **Scan**. The original recording must reproduce a clear before any
    windows are measured. Each trial shifts a single recorded input and checks
    whether the full level still completes. Shift limits apply on each side.
    Long levels and many events can take considerable time.
 3. Choose **Replay**. The original path is played back in analysis/test mode.
    At every counted press or release, its grouped HUD row increases by one,
-   a matching colored animated ring appears at the player's location with the
+   the tinted `circle.png` sprite appears at the player's location with the
    **actual numerical frame-window width to its left**, and the group's MP3
-   plays. The ring expands/pulses and is removed after about 0.55 seconds.
+   plays. The sprite expands/pulses and is removed after about 0.55 seconds.
    The labels display actual widths (e.g. 5 or 6), not ranges.
 4. **Stop** cancels active analysis and returns to the start. In-level analysis
    actions are queued until Resume.
@@ -74,9 +77,18 @@ The most recent completed recording and successful scan are kept in
 or restarting GD. A fingerprint of the level name, data and ID prevents
 automatic use against a different level. The newest completed recording
 replaces the previous saved route. An interrupted scan does not replace a
-previously successful persisted scan.
+previously successful persisted scan. Practice recordings are marked as
+practice-mode routes; scan/replay must be run in Practice Mode from the same
+checkpoint used for recording. The mod saves the input tape, not the game's
+checkpoint snapshot, so recreate that checkpoint if you leave/re-enter the
+level.
 
 ## HUD, circle and MP3 mapping
+
+The marker image is `resources/circle.png` (120x120 RGBA). Replace this file
+with another monochrome white-mask/black-center circle to customize the shape;
+keep the filename and dimensions so Geode packages the expected resource. White
+pixels are recolored with the frame-window group tint at runtime.
 
 The top-left HUD shows these **seven vertically stacked rows**, with each count
 starting at zero during replay:
@@ -91,9 +103,9 @@ starting at zero during replay:
 | 7 or 8 | 7-8: 0 | #70c2fc | d78.mp3 |
 | 9–12 | 9-12: 0 | #767ef6 | d912.mp3 |
 
-All three feedback elements share one lookup table: the HUD, ring and MP3 use
-exactly the same group. Capped measurements and exact widths above 12 are not
-classified into these seven groups (no misleading color, ring or ding).
+All three feedback elements share one lookup table: the HUD, circle tint and
+MP3 use exactly the same group. Capped measurements and exact widths above 12
+are not classified into these seven groups (no misleading color, circle or ding).
 They are retained in the CSV, which also lists the exact width, lower bound flag,
 nominal tick, milliseconds, action, player, and the group when known.
 
@@ -159,10 +171,12 @@ window extends beyond the scan radius, it is marked capped and never counted
 as an exact width. Trials must reach the end within the recorded end tick
 plus a nominal ten-second allowance.
 
-Use classic, normal-mode levels started from the beginning. Disable CBF,
-Click on Steps, TPS bypass, noclip, macros, randomization, and other
-physics/input/speed-changing mods. Half-step input timing, platformer, practice
-mode and editor/start-position test runs are unsupported. Random triggers,
+Use classic levels. Normal-mode recordings start from the beginning; practice
+recordings start from the last checkpoint and must be scanned/replayed from that
+same checkpoint in Practice Mode. Disable CBF, Click on Steps, TPS bypass,
+noclip, macros, randomization, and other physics/input/speed-changing mods.
+Half-step input timing, platformer and editor/start-position test runs are
+unsupported. Random triggers,
 nondeterministic game state, and different routes can produce different
 windows. This mod does not implement NaN GD's sigma/second metric or original
 proprietary code/UI. It requests GD's test-mode flag and bypasses the normal
@@ -185,9 +199,9 @@ Native smoke-test checklist:
 - Open FW from the main menu and pause menu; verify every popup control.
 - Verify the seven default MP3 files play from the Sounds popup and replacing
   one in the designated folder changes that sound after restart.
-- Record an easy short level, scan a small radius at 1x, verify baseline clears.
-- Replay and check each measured event (ring, label left of ring, exact color,
-  ding and grouped HUD increment). Verify normal completion is not credited.
+- Record an easy short level in normal mode, then repeat from a practice checkpoint; scan a small radius at 1x and verify each baseline clears.
+- Replay and check each measured event (circle sprite, label left of circle,
+  exact tint, ding and grouped HUD increment). Verify normal completion is not credited.
 - Repeat at 0.5x and 2x, then test faster values. Compare the same route's scan
   results to 1x; investigate any differences rather than trusting them.
 - Exit/reenter, verify the saved route is matched; arm Replay from main menu.

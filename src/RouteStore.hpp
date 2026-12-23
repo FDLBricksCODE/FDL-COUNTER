@@ -13,6 +13,9 @@ struct Route {
     std::vector<Input> tape;
     // An empty vector means recorded but not scanned.
     std::vector<std::optional<Window>> windows;
+    // Practice recordings begin at the saved checkpoint and must be replayed
+    // from the same mode/checkpoint context.
+    bool practiceMode{};
 };
 inline std::uint64_t fingerprint(std::string_view name, std::string_view data, std::string_view id) {
     std::uint64_t h = 14695981039346656037ull;
@@ -25,8 +28,9 @@ inline std::uint64_t fingerprint(std::string_view name, std::string_view data, s
 inline bool writeRoute(std::ostream& out, Route const& r) {
     if (r.tape.empty() || r.tape.size() > 10000 ||
         (!r.windows.empty() && r.windows.size() != r.tape.size())) return false;
-    out << "FWC2-2.2081 " << r.fingerprint << ' ' << std::quoted(r.name) << ' '
-        << r.endTick << ' ' << r.tape.size() << ' ' << (!r.windows.empty() ? 1 : 0) << '\n';
+    out << "FWC3-2.2081 " << r.fingerprint << ' ' << std::quoted(r.name) << ' '
+        << r.endTick << ' ' << r.tape.size() << ' ' << (!r.windows.empty() ? 1 : 0)
+        << ' ' << (r.practiceMode ? 1 : 0) << '\n';
     for (std::size_t i=0;i<r.tape.size();++i) {
         auto e=r.tape[i];
         out << e.tick << ' ' << e.button << ' ' << e.player1 << ' ' << e.down;
@@ -44,8 +48,14 @@ inline std::optional<Route> readRoute(std::istream& in) {
     std::size_t n{};
     int scanned{};
     if (!(in >> magic >> r.fingerprint >> std::quoted(r.name) >> r.endTick >> n >> scanned)
-        || magic != "FWC2-2.2081" || r.name.size() > 1024 || r.endTick < 0
+        || (magic != "FWC2-2.2081" && magic != "FWC3-2.2081")
+        || r.name.size() > 1024 || r.endTick < 0
         || r.endTick > 100000000 || n == 0 || n > 10000 || (scanned != 0 && scanned != 1)) return {};
+    if (magic == "FWC3-2.2081") {
+        int practice{};
+        if (!(in >> practice) || (practice != 0 && practice != 1)) return {};
+        r.practiceMode = practice != 0;
+    }
     r.tape.reserve(n);
     if (scanned) r.windows.resize(n);
     Tick prev=-1;

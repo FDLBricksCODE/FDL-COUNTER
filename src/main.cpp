@@ -76,10 +76,6 @@ ccColor3B color3(std::uint32_t rgb) {
                      static_cast<GLubyte>((rgb >> 8) & 255),
                      static_cast<GLubyte>(rgb & 255)};
 }
-ccColor4F color4(std::uint32_t rgb, float alpha=1.f) {
-    auto c = color3(rgb);
-    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, alpha};
-}
 std::filesystem::path soundDir() {
     return Mod::get()->getSaveDir() / "sounds";
 }
@@ -180,7 +176,10 @@ public:
     bool active() { return m_fields->mode != Mode::Idle; }
     bool automated() { return m_fields->mode == Mode::Scan || m_fields->mode == Mode::Replay; }
     bool supported() {
-        return !m_isPracticeMode && !m_isPlatformer && !m_useReplay
+        // Practice mode is supported: recording/scanning/replay start from the
+        // currently saved practice checkpoint. Editor test runs remain blocked
+        // separately in handleRequest().
+        return !m_isPlatformer && !m_useReplay
             && !m_clickBetweenSteps && !m_clickOnSteps;
     }
     void setStatus(std::string status, std::string detail = {}) {
@@ -198,12 +197,18 @@ public:
         f.levelName = m_level->m_levelName.c_str();
         loadSavedRoute();
         if (g_route && g_route->fingerprint == f.key) {
-            f.completeTape = true;
-            f.tape = g_route->tape;
-            f.endTick = g_route->endTick;
-            f.results = g_route->windows;
-            setStatus(f.results.empty() ? "Recording ready" : "Scan ready",
-                      f.results.empty() ? "Pause > FW > Scan" : "Pause > FW > Replay");
+            if (g_route->practiceMode == m_isPracticeMode) {
+                f.completeTape = true;
+                f.tape = g_route->tape;
+                f.endTick = g_route->endTick;
+                f.results = g_route->windows;
+                setStatus(f.results.empty() ? "Recording ready" : "Scan ready",
+                          f.results.empty() ? "Pause > FW > Scan" : "Pause > FW > Replay");
+            } else {
+                setStatus(g_route->practiceMode ? "Saved route needs Practice Mode"
+                                                : "Saved route needs Normal Mode",
+                          "A route must replay from the same start mode/checkpoint");
+            }
         }
         if (g_armed != Request::None) {
             auto armed = std::exchange(g_armed, Request::None);
@@ -213,7 +218,7 @@ public:
     }
     fw::Route currentRoute() {
         auto& f = m_fields->self();
-        return {f.key, f.levelName, f.endTick, f.tape, f.results};
+        return {f.key, f.levelName, f.endTick, f.tape, f.results, m_isPracticeMode};
     }
     void ensureHUD() {
         auto& f = m_fields->self();
@@ -296,27 +301,30 @@ public:
         auto world = player->getParent()->convertToWorldSpace(player->getPosition());
         mark->setPosition(root->convertToNodeSpace(world));
         root->addChild(mark);
-        auto ring = CCDrawNode::create();
         auto const rgb = fw::groups[*group].rgb;
-        constexpr float r = 22.f;
-        constexpr int segments = 48;
-        for (int i = 0; i < segments; ++i) {
-            float a = 6.283185307f * i / segments, b = 6.283185307f * (i + 1) / segments;
-            CCPoint p1{r * std::cos(a), r * std::sin(a)};
-            CCPoint p2{r * std::cos(b), r * std::sin(b)};
-            ring->drawSegment(p1, p2, 2.5f, {0.f, 0.f, 0.f, .8f});
-            ring->drawSegment(p1, p2, 1.45f, color4(rgb));
+        // Use the 120x120 monochrome circle sprite instead of drawing a ring
+        // segment-by-segment. Its white pixels are tinted; its black center
+        // remains black, giving every window a consistent crisp outline.
+        auto circlePath = (Mod::get()->getResourcesDir() / "circle.png").string();
+        auto circle = CCSprite::create(circlePath.c_str());
+        if (!circle) {
+            mark->removeFromParentAndCleanup(true);
+            log::warn("Could not load resources/circle.png");
+            return;
         }
-        mark->addChild(ring);
+        circle->setColor(color3(rgb));
+        circle->setOpacity(245);
+        circle->setScale(44.f / 120.f);
+        mark->addChild(circle);
         auto label = CCLabelBMFont::create(fmt::format("{}", w.width()).c_str(), "bigFont.fnt");
         label->setAnchorPoint({1.f, .5f});
         label->setScale(.7f);
         label->setColor(color3(rgb));
-        label->setPosition({-r - 7.f, 0.f});
+        label->setPosition({-29.f, 0.f});
         mark->addChild(label);
-        ring->setScale(.65f);
-        ring->runAction(CCSequence::create(CCScaleTo::create(.09f, 1.13f),
-            CCScaleTo::create(.13f, 1.f), nullptr));
+        circle->setScale(0.65f * (44.f / 120.f));
+        circle->runAction(CCSequence::create(CCScaleTo::create(.09f, 1.13f * (44.f / 120.f)),
+            CCScaleTo::create(.13f, 44.f / 120.f), nullptr));
         mark->runAction(CCSequence::create(CCDelayTime::create(.55f),
             CCRemoveSelf::create(true), nullptr));
         label->runAction(CCSequence::create(CCDelayTime::create(.32f), CCFadeOut::create(.23f), nullptr));
@@ -365,9 +373,15 @@ public:
         bool restoreTestAfter = false;
         if (active() && !f.internalReset) {
             if (f.mode == Mode::Record) {
+                // A death/restart begins a fresh take. In practice mode the
+                // vanilla reset restores the user's last checkpoint, so the
+                // next take starts there rather than forcing a full-level run.
                 f.tape.clear();
                 f.completeTape = false;
-                setStatus("RECORDING | try again", "Reach the end; presses & releases");
+                setStatus(m_isPracticeMode ? "PRACTICE REC | retry checkpoint"
+                                           : "RECORDING | try again",
+                          m_isPracticeMode ? "Take restarted at your last checkpoint"
+                                           : "Reach the end; presses & releases");
             } else {
                 // A restart outside our own safe reset cancels automation.
                 restoreTestAfter = true;
@@ -414,8 +428,8 @@ public:
             setStatus("Stop current operation first", "Pause > FW > Stop");
             return;
         }
-        if (!enabled() || !supported() || m_isTestMode) {
-            setStatus("Use a normal classic level", "Disable CBF, practice & test mode");
+        if (!enabled() || !supported() || (m_isTestMode && !m_isPracticeMode)) {
+            setStatus("Use a classic level", "Disable CBF/TPS/editor test mode; Practice is supported");
             return;
         }
         if (request == Request::Record) {
@@ -425,7 +439,10 @@ public:
             ensureSounds();
             enter(Mode::Record);
             restartTest();
-            setStatus("RECORDING | 240-step route", "Reach the end; presses & releases");
+            setStatus(m_isPracticeMode ? "PRACTICE REC | 240-step route"
+                                       : "RECORDING | 240-step route",
+                      m_isPracticeMode ? "Recording from last checkpoint; finish the level"
+                                       : "Reach the end; presses & releases");
         } else if (!f.completeTape || f.tape.empty()) {
             setStatus("No completed recording", "Pause > FW > Record, then finish the level");
         } else if (request == Request::Scan) {
