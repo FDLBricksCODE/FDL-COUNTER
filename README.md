@@ -1,4 +1,4 @@
-# Frame Window Counter v0.4.0
+# Frame Window Counter v0.5.0
 
 For **Geometry Dash 2.2081**, **Geode 5.11.2**. Windows x64 and Android64 build
 targets. Original 240 TPS full-route timing-window analyzer inspired by frame
@@ -95,13 +95,19 @@ source flag) is persisted in `last-route.fwc`.
 
 The importer reads the GDR v2 binary layout (metadata, level identity, P1/P2
 frame-delta input streams, and optional extension blocks); it does not merely
-rename or accept a file based on its `.gdr2` extension. The current scanner
+rename or accept a file based on its `.gdr2` extension. It preserves raw input
+events exactly, including repeated press/release states used by some writers
+such as Eclipse; these are valid GDR2 records, not parser errors. The current scanner
 supports classic, non-platformer **Geometry Dash 2.2081 at 240 TPS** macros with
-up to 10,000 jump press/release events. Macros with platformer mode, a different
+up to 10,000 jump input events. By default, only press events receive window
+measurements; every event, including releases and repeated release records, is
+still replayed in its original order. Macros with platformer mode, a different
 recorded game version/TPS, death markers, or no level identity when imported
-from the main menu are rejected. Custom GDR2 input-extension bytes are safely
-skipped; they are not interpreted as physics corrections, so macros that rely
-on those extensions may not reproduce exactly. If the macro has no level ID or
+from the main menu are rejected. A GDR2 game-version value of `0` is treated
+as unspecified and shown in the import summary; the unmodified baseline replay
+must still complete before any timing results are accepted. Custom GDR2
+input-extension bytes are safely skipped; they are not interpreted as physics
+corrections, so macros that rely on those extensions may not reproduce exactly. If the macro has no level ID or
 name, import it from the level's pause menu to bind it manually.
 
 ### Watermark
@@ -187,7 +193,11 @@ successful baseline replay. Use 1x while diagnosing timing discrepancies.
 
 The result is **conditional on this particular recorded route** and every
 other input holding its recorded timing. It is not a universal or
-route-independent measurement of a level's difficulty. At nominal 240 TPS
+route-independent measurement of a level's difficulty. Only press events are
+measured by default; release events are still replayed, and the `Measure
+releases` setting can include their windows when needed. A window width counts
+surviving integer input positions on the 240-TPS game-step timeline, not
+rendered monitor frames. At nominal 240 TPS
 one command step is approximately 4.167 ms. The calculation is:
 
 ```
@@ -226,7 +236,8 @@ Tests cover baseline failure, exact windows, capped values, press-only
 measurement, same-key input ordering, grouping/color/sound lookup, cumulative
 replay counts, backward-compatible route serialization, GDR2 binary metadata,
 P1/P2 delta decoding, optional extension skipping, unsupported metadata and
-malformed/truncated files.
+malformed/truncated files. The exact user-supplied Eclipse `FRAMEWINDOWTEST2.gdr2`
+is embedded as a regression fixture, including its repeated release events.
 
 Native smoke-test checklist:
 - Build and launch in GD 2.2081 / Geode 5.11.2 with other gameplay mods disabled.
@@ -242,7 +253,9 @@ Native smoke-test checklist:
 - Replay and check each measured event (circle sprite, label left of circle,
   exact tint, ding and grouped HUD increment). Verify normal completion is not credited.
 - Repeat at 0.5x and 2x, then test faster values. Compare the same route's scan
-  results to 1x; investigate any differences rather than trusting them.
+  results to 1x; investigate any differences rather than trusting them. The
+  speed scaler carries leftover simulation time instead of dropping large
+  render-frame deltas.
 - Exit/reenter, verify the saved route is matched; arm Replay from main menu.
 - Test death, restart, pause/stop, wrong-level cancellation, and CSV export.
 - On Android64, test popup touches, sound paths and performance separately.

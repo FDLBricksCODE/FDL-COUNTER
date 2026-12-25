@@ -87,6 +87,13 @@ int main() {
     auto pendingRestored = readRoute(pendingEncoded);
     assert(pendingRestored && pendingRestored->fingerprint==0 && pendingRestored->importedGdr2 &&
            pendingRestored->sourceLevelId==42 && pendingRestored->sourceLevelName=="Test Level");
+    Route rawImported{987,"Eclipse raw events",713,
+        {{1,1,true,false},{81,1,true,true},{123,1,true,false},{158,1,true,false}},
+        {},false,true,0,"frame window test 2"};
+    std::stringstream rawEncoded;
+    assert(writeRoute(rawEncoded, rawImported));
+    auto rawRestored = readRoute(rawEncoded);
+    assert(rawRestored && rawRestored->importedGdr2 && rawRestored->tape == rawImported.tape);
     std::istringstream invalid("FWC2-2.2081 123 \"x\" 100 2 0\n20 1 1 1 0\n10 1 1 0 0\n");
     assert(!readRoute(invalid));
     std::istringstream duplicate("FWC2-2.2081 123 \"x\" 100 2 0\n10 1 1 1 0\n20 1 1 1 0\n");

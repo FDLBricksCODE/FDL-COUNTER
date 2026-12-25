@@ -6,7 +6,7 @@
   },
   "id": "fdlbricks.frame-window-counter",
   "name": "Frame Window Counter",
-  "version": "v0.4.0",
+  "version": "v0.5.0",
   "developer": "FDLBricks",
   "description": "240 TPS frame-window analysis with GDR2 macro import, practice recording, a tintable circle HUD, MP3 cues and a customizable watermark.",
   "settings": {
@@ -16,11 +16,11 @@
       "default": true,
       "description": "Enable the Frame Window Counter and its main menu and pause menu buttons."
     },
-    "count-releases": {
+    "measure-releases": {
       "type": "bool",
       "name": "Measure releases",
-      "default": true,
-      "description": "Include release windows as well as presses. All releases are always replayed."
+      "default": false,
+      "description": "Also measure release timing windows. All release events are always replayed."
     },
     "scan-radius": {
       "type": "int",

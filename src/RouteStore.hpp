@@ -80,8 +80,10 @@ inline std::optional<Route> readRoute(std::istream& in) {
             || e.tick > r.endTick || e.button != 1 || (p!=0 && p!=1) || (d!=0 && d!=1)
             || (has!=0 && has!=1) || (!scanned && has)) return {};
         e.player1=p!=0; e.down=d!=0;
-        if (held[p] == e.down) return {};
-        held[p]=e.down;
+        if (!r.importedGdr2) {
+            if (held[p] == e.down) return {};
+            held[p]=e.down;
+        }
         prev=e.tick;
         r.tape.push_back(e);
         if (has) {

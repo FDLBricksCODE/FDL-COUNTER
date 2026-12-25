@@ -62,8 +62,42 @@ static std::vector<std::uint8_t> makeMacro(double fps = 240.0, bool platformer =
     return out;
 }
 
+static std::vector<std::uint8_t> eclipseFrameWindowTest2() {
+    // Exact bytes from the user-supplied FRAMEWINDOWTEST2.gdr2 (EclipseBot).
+    return {
+        0x47,0x44,0x52,0x02,0x00,0x0a,0x66,0x64,0x6c,0x62,0x72,0x69,0x63,0x6b,0x73,0x32,
+        0x00,0x40,0x3e,0x22,0x22,0x00,0x40,0x6e,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+        0x00,0x00,0x0a,0x45,0x63,0x6c,0x69,0x70,0x73,0x65,0x42,0x6f,0x74,0x01,0x00,0x13,
+        0x66,0x72,0x61,0x6d,0x65,0x20,0x77,0x69,0x6e,0x64,0x6f,0x77,0x20,0x74,0x65,0x73,
+        0x74,0x20,0x32,0x00,0x00,0x10,0x10,0x02,0xa1,0x01,0x54,0x46,0x89,0x01,0x68,0x6c,
+        0x55,0x6e,0x4f,0x40,0x1d,0x24,0x66,0x75,0x90,0x01
+    };
+}
+
 int main() {
     std::string error;
+    auto eclipseBytes = eclipseFrameWindowTest2();
+    auto eclipse = parseGDR2(eclipseBytes, error);
+    assert(eclipse && error.empty());
+    assert(eclipse->author == "fdlbricks2" && eclipse->botName == "EclipseBot");
+    assert(eclipse->levelName == "frame window test 2" && eclipse->levelId == 0);
+    assert(eclipse->gameVersion == 0 && eclipse->framerate == 240.0);
+    assert(eclipse->tape.size() == 16 && eclipse->endTick == 713);
+    constexpr std::array<Tick, 16> eclipseTicks{
+        1,81,123,158,226,278,332,374,429,468,500,514,532,583,641,713
+    };
+    constexpr std::array<bool, 16> eclipseDown{
+        false,true,false,false,true,false,false,true,false,true,false,true,false,false,true,false
+    };
+    for (std::size_t i = 0; i < eclipse->tape.size(); ++i) {
+        assert(eclipse->tape[i].tick == eclipseTicks[i]);
+        assert(eclipse->tape[i].down == eclipseDown[i]);
+        assert(eclipse->tape[i].player1 && eclipse->tape[i].button == 1);
+    }
+    Scanner eclipsePresses(eclipse->tape, 20, false);
+    Scanner eclipseAllEdges(eclipse->tape, 20, true);
+    assert(eclipsePresses.total() == 6); // Only press events are counted by default.
+    assert(eclipseAllEdges.total() == 16); // Releases remain available as an opt-in.
     auto bytes = makeMacro();
     auto parsed = parseGDR2(bytes, error);
     assert(parsed && error.empty());

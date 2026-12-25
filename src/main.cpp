@@ -170,6 +170,7 @@ public:
         std::uint64_t sourceLevelId{};
         std::string sourceLevelName;
         float replayEndHold{-1.f};
+        float speedDebt{};
         std::uint64_t key{};
         std::string levelName;
         fw::Tick tick{-1};
@@ -416,6 +417,7 @@ public:
         f.tick = -1;
         f.cursor = 0;
         f.replayEndHold = -1.f;
+        f.speedDebt = 0.f;
         f.inCommand = false;
         f.injecting = false;
         f.outcome = Outcome::None;
@@ -535,7 +537,7 @@ public:
         } else if (request == Request::Scan) {
             f.results.clear();
             auto radius = static_cast<int>(Mod::get()->getSettingValue<int64_t>("scan-radius"));
-            auto releases = Mod::get()->getSettingValue<bool>("count-releases");
+            auto releases = Mod::get()->getSettingValue<bool>("measure-releases");
             f.scanner = std::make_unique<fw::Scanner>(f.tape, radius, releases);
             enter(Mode::Scan);
             startTrial();
@@ -691,17 +693,25 @@ public:
         // Only accelerate explicit test/analysis modes. The menu and ordinary runs
         // are always vanilla speed. Split the budget into normal-sized updates.
         // This avoids one oversized dt and allows a trial to end promptly.
-        if (play && play->active() && dt > 0.f && std::abs(settingSpeed() - 1.) > .00001) {
-            float speed = static_cast<float>(settingSpeed());
-            float base = std::min(dt, .05f);
-            float remaining = base * speed;
-            for (int i = 0; i < 10 && remaining > 0.000001f; ++i) {
-                auto chunk = std::min(base, remaining);
+        if (play && play->active() && dt > 0.f &&
+            (std::abs(settingSpeed() - 1.) > .00001 || play->m_fields->speedDebt > .000001f)) {
+            auto& f = play->m_fields->self();
+            float remaining = dt * static_cast<float>(settingSpeed()) + f.speedDebt;
+            f.speedDebt = 0.f;
+            // Keep each engine update small, but carry any backlog instead of
+            // silently dropping simulation time on a slow render frame.
+            for (int i = 0; i < 256 && remaining > 0.000001f; ++i) {
+                auto chunk = std::min(.05f, remaining);
                 GJBaseGameLayer::update(chunk);
                 remaining -= chunk;
                 if (session() != play || play->m_fields->outcome != Outcome::None ||
-                    !play->active() || play->m_playerDied) break;
+                    !play->active() || play->m_playerDied) {
+                    remaining = 0.f;
+                    break;
+                }
             }
+            if (session() == play && play->active() && play->m_fields->outcome == Outcome::None)
+                play->m_fields->speedDebt = remaining;
         } else GJBaseGameLayer::update(dt);
         if ((play = session())) {
             auto& f = play->m_fields->self();
@@ -807,8 +817,13 @@ bool importGDR2File(std::filesystem::path const& path, bool bindToCurrent,
     saveRoute(route);
     g_armed = Request::None;
     if (bindToCurrent && play) play->adoptImportedRoute(route);
-    summary = fmt::format("{} inputs | {} | 240 TPS{}", route.tape.size(), route.name,
-                          macro->hasInputExtensions ? " | custom physics extensions skipped" : "");
+    auto gameVersionLabel = macro->gameVersion == 0
+        ? std::string("GD version unspecified")
+        : fmt::format("GD {}", macro->gameVersion);
+    summary = fmt::format("{} inputs | {} | {} | {} TPS | {}{}", route.tape.size(), route.name,
+                          macro->botName.empty() ? "GDR2" : macro->botName, macro->framerate,
+                          gameVersionLabel,
+                          macro->hasInputExtensions ? " | custom input extensions skipped" : "");
     error.clear();
     return true;
 }
@@ -991,7 +1006,7 @@ class FWControlsPopup : public Popup {
         auto mod = Mod::get();
         m_speedValue->setString(fmt::format("{:.2g}x", settingSpeed()).c_str());
         m_radiusValue->setString(fmt::format("{}", mod->getSettingValue<int64_t>("scan-radius")).c_str());
-        m_releaseLabel->setString(mod->getSettingValue<bool>("count-releases") ? "Releases ON" : "Releases OFF");
+        m_releaseLabel->setString(mod->getSettingValue<bool>("measure-releases") ? "Releases ON" : "Releases OFF");
         m_markerLabel->setString(mod->getSettingValue<bool>("show-markers") ? "Markers ON" : "Markers OFF");
         m_dingLabel->setString(mod->getSettingValue<bool>("ding-enabled") ? "Dings ON" : "Dings OFF");
         m_hudLabel->setString(mod->getSettingValue<bool>("show-hud") ? "HUD ON" : "HUD OFF");
@@ -1130,7 +1145,7 @@ class FWControlsPopup : public Popup {
         Mod::get()->setSettingValue<bool>(key, !Mod::get()->getSettingValue<bool>(key));
         updateSettings();
     }
-    void onReleases(CCObject*) { toggle("count-releases"); }
+    void onReleases(CCObject*) { toggle("measure-releases"); }
     void onMarkers(CCObject*) { toggle("show-markers"); }
     void onDings(CCObject*) { toggle("ding-enabled"); }
     void onHUD(CCObject*) { toggle("show-hud"); }

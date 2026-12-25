@@ -21,6 +21,7 @@ struct Window {
     int earlier{};
     int later{};
     bool capped{};
+    // Inclusive count of surviving 240-TPS input positions around the original tick.
     int width() const { return 1 + earlier + later; }
 };
 struct Trial {
@@ -109,6 +110,8 @@ class Scanner {
         done_ = true;
     }
 public:
+    // Releases are replayed regardless; `releases` only controls whether their
+    // timing windows are measured alongside press windows.
     Scanner(std::vector<Input> tape, int radius, bool releases)
         : tape_(std::move(tape)), results_(tape_.size()), radius_(std::clamp(radius, 1, 60)) {
         for (std::size_t i = 0; i < tape_.size(); ++i)

@@ -214,13 +214,10 @@ inline std::optional<GDR2Macro> parseGDR2(std::span<std::uint8_t const> bytes, s
     std::stable_sort(macro.tape.begin(), macro.tape.end(),
         [](Input const& a, Input const& b) { return a.tick < b.tick; });
 
-    std::array<bool, 2> held{};
-    for (auto const& input : macro.tape) {
-        auto player = input.player1 ? 0u : 1u;
-        if (held[player] == input.down)
-            return fail("GDR2 contains duplicate or out-of-order press/release states");
-        held[player] = input.down;
-    }
+    // GDR2 stores raw input events, not a normalized key-state history.
+    // Eclipse (and other writers) may legitimately emit repeated releases or
+    // repeated presses. Preserve those records exactly; rejecting them here
+    // makes otherwise valid GDR2 files impossible to import.
 
     auto lastTick = static_cast<std::uint64_t>(macro.tape.back().tick);
     auto durationTicks = static_cast<long double>(macro.durationSeconds) * macro.framerate;
