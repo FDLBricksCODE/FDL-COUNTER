@@ -1,8 +1,8 @@
-# Frame Window Counter v0.3.0
+# Frame Window Counter v0.4.0
 
 For **Geometry Dash 2.2081**, **Geode 5.11.2**. Windows x64 and Android64 build
 targets. Original 240 TPS full-route timing-window analyzer inspired by frame
-window counting videos, with your requested feedback palette and group labels, a tintable 120x120 circle sprite, and practice-checkpoint recording.
+window counting videos, with your requested feedback palette and group labels, a tintable 120x120 circle sprite, practice-checkpoint recording, GDR2 macro import, and an editable watermark below the in-game percentage.
 
 **This ZIP is source code, not an installable .geode package.** The standalone
 C++ tests pass; the MP3s decode successfully. A native build and runtime smoke
@@ -39,9 +39,9 @@ geode build
 ## How to use
 
 The **FW** button on the GD main menu and pause menu opens the same custom
-control popup. There are Record, Scan, Replay, Stop and Export CSV buttons,
-speed and scan range controls, release/marker/ding/HUD toggles, HUD scale and a
-Sounds popup.
+control popup. There are Record, Import GDR2, Scan, Replay, Stop and Export CSV buttons,
+speed and scan range controls, release/marker/ding/HUD/watermark toggles, HUD
+scale, a watermark text editor and a Sounds popup.
 
 **From the main menu:** Record arms the next classic level you enter. Scan or
 Replay arms the respective operation for the saved level. Enter the same,
@@ -82,6 +82,36 @@ practice-mode routes; scan/replay must be run in Practice Mode from the same
 checkpoint used for recording. The mod saves the input tape, not the game's
 checkpoint snapshot, so recreate that checkpoint if you leave/re-enter the
 level.
+
+
+### Importing GDR2 macros
+
+Use **Import GDR2** from the FW popup. From the main menu, the mod queues the
+macro and binds it to the matching level when you enter that level. From the
+pause menu, the macro is checked against the currently open level and bound
+immediately. The imported input tape is then available to **Scan** or **Replay**
+like a recording made by FWC. The route metadata (level ID/name and imported
+source flag) is persisted in `last-route.fwc`.
+
+The importer reads the GDR v2 binary layout (metadata, level identity, P1/P2
+frame-delta input streams, and optional extension blocks); it does not merely
+rename or accept a file based on its `.gdr2` extension. The current scanner
+supports classic, non-platformer **Geometry Dash 2.2081 at 240 TPS** macros with
+up to 10,000 jump press/release events. Macros with platformer mode, a different
+recorded game version/TPS, death markers, or no level identity when imported
+from the main menu are rejected. Custom GDR2 input-extension bytes are safely
+skipped; they are not interpreted as physics corrections, so macros that rely
+on those extensions may not reproduce exactly. If the macro has no level ID or
+name, import it from the level's pause menu to bind it manually.
+
+### Watermark
+
+The watermark is centered directly below the in-game percentage label. In the
+FW popup, **Watermark ON/OFF** toggles it and **Edit text...** opens a text
+editor; **Reset to FDL Counter** restores the default. The same options are also
+available in the Geode mod settings (`Show watermark` and `Watermark text`).
+The watermark follows the percentage label and hides when the percentage itself
+is hidden. It is not burned into exported CSVs or macro files.
 
 ## HUD, circle and MP3 mapping
 
@@ -188,15 +218,24 @@ Run all SDK-independent tests:
 ```sh
 g++ -std=c++20 -Wall -Wextra -Werror -pedantic tests/test_scan.cpp -o fw-tests
 ./fw-tests
+g++ -std=c++20 -Wall -Wextra -Werror -pedantic tests/test_gdr2.cpp -o gdr2-tests
+./gdr2-tests
 ```
 
 Tests cover baseline failure, exact windows, capped values, press-only
 measurement, same-key input ordering, grouping/color/sound lookup, cumulative
-replay counts, route serialization and malformed/duplicate routes.
+replay counts, backward-compatible route serialization, GDR2 binary metadata,
+P1/P2 delta decoding, optional extension skipping, unsupported metadata and
+malformed/truncated files.
 
 Native smoke-test checklist:
 - Build and launch in GD 2.2081 / Geode 5.11.2 with other gameplay mods disabled.
 - Open FW from the main menu and pause menu; verify every popup control.
+- Import a known 2.2081 / 240 TPS classic GDR2 macro from both menu and pause
+  popup, verify its level ID/name binding, then scan and replay it. Also verify
+  a wrong-level macro and unsupported FPS/game-version files are rejected.
+- Toggle the watermark, change its text, reset it, and verify its position
+  remains centered immediately under the percentage as the percentage changes.
 - Verify the seven default MP3 files play from the Sounds popup and replacing
   one in the designated folder changes that sound after restart.
 - Record an easy short level in normal mode, then repeat from a practice checkpoint; scan a small radius at 1x and verify each baseline clears.

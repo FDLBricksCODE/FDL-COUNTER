@@ -7,14 +7,18 @@
 #include <Geode/binding/GJGameLevel.hpp>
 #include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/utils/file.hpp>
+#include <Geode/utils/async.hpp>
+#include <Geode/ui/TextInput.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/binding/PlayerObject.hpp>
 #include <Geode/binding/UILayer.hpp>
 #include "WindowScan.hpp"
 #include "WindowFeedback.hpp"
 #include "RouteStore.hpp"
+#include "GDR2.hpp"
 #include <fmt/format.h>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <utility>
 #include <filesystem>
@@ -135,6 +139,18 @@ bool enabled() { return Mod::get()->getSettingValue<bool>("enabled"); }
 std::string fmtInput(fw::Input const& input) {
     return fmt::format("{} P{} @ {}", input.down ? "PRESS" : "RELEASE", input.player1 ? 1 : 2, input.tick);
 }
+std::string lowerAscii(std::string value) {
+    for (auto& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return value;
+}
+bool importedRouteMatchesLevel(fw::Route const& route, GJGameLevel* level) {
+    if (!level) return false;
+    auto currentId = static_cast<std::uint64_t>(level->m_levelID.value());
+    if (route.sourceLevelId != 0) return currentId == route.sourceLevelId;
+    if (!route.sourceLevelName.empty())
+        return lowerAscii(route.sourceLevelName) == lowerAscii(level->m_levelName.c_str());
+    return false;
+}
 }
 
 class $modify(FWPlayLayer, PlayLayer) {
@@ -150,6 +166,9 @@ public:
         bool injecting{};
         bool completeTape{};
         bool initialized{};
+        bool importedGdr2{};
+        std::uint64_t sourceLevelId{};
+        std::string sourceLevelName;
         float replayEndHold{-1.f};
         std::uint64_t key{};
         std::string levelName;
@@ -167,6 +186,8 @@ public:
         CCNode* hud{};
         CCLabelBMFont* statusLabel{};
         CCLabelBMFont* detailLabel{};
+        CCLabelBMFont* watermark{};
+        std::string watermarkText;
         std::array<CCLabelBMFont*, fw::groups.size()> numbers{};
     };
 
@@ -196,12 +217,27 @@ public:
         f.key = levelFingerprint(m_level);
         f.levelName = m_level->m_levelName.c_str();
         loadSavedRoute();
+        if (g_route && g_route->importedGdr2 && g_route->fingerprint == 0) {
+            if (importedRouteMatchesLevel(*g_route, m_level)) {
+                auto bound = *g_route;
+                bound.fingerprint = f.key;
+                bound.name = f.levelName;
+                bound.practiceMode = m_isPracticeMode;
+                saveRoute(std::move(bound));
+            } else {
+                setStatus("GDR2 macro level mismatch",
+                          "Open the level named in the macro, then import it again if needed");
+            }
+        }
         if (g_route && g_route->fingerprint == f.key) {
             if (g_route->practiceMode == m_isPracticeMode) {
                 f.completeTape = true;
                 f.tape = g_route->tape;
                 f.endTick = g_route->endTick;
                 f.results = g_route->windows;
+                f.importedGdr2 = g_route->importedGdr2;
+                f.sourceLevelId = g_route->sourceLevelId;
+                f.sourceLevelName = g_route->sourceLevelName;
                 setStatus(f.results.empty() ? "Recording ready" : "Scan ready",
                           f.results.empty() ? "Pause > FW > Scan" : "Pause > FW > Replay");
             } else {
@@ -218,7 +254,23 @@ public:
     }
     fw::Route currentRoute() {
         auto& f = m_fields->self();
-        return {f.key, f.levelName, f.endTick, f.tape, f.results, m_isPracticeMode};
+        return {f.key, f.levelName, f.endTick, f.tape, f.results, m_isPracticeMode,
+                f.importedGdr2, f.sourceLevelId, f.sourceLevelName};
+    }
+    void adoptImportedRoute(fw::Route const& route) {
+        auto& f = m_fields->self();
+        f.key = route.fingerprint;
+        f.levelName = route.name;
+        f.endTick = route.endTick;
+        f.tape = route.tape;
+        f.results = route.windows;
+        f.completeTape = true;
+        f.importedGdr2 = route.importedGdr2;
+        f.sourceLevelId = route.sourceLevelId;
+        f.sourceLevelName = route.sourceLevelName;
+        f.scanner.reset();
+        f.script.clear();
+        setStatus("GDR2 imported | ready to scan", "Pause > FW > Scan or Replay");
     }
     void ensureHUD() {
         auto& f = m_fields->self();
@@ -250,7 +302,36 @@ public:
         f.statusLabel = addStatus(-kRowHeight * 7.f - 4.f, {237, 242, 250});
         f.detailLabel = addStatus(-kRowHeight * 7.f - 17.f, {172, 193, 209});
     }
+    void refreshWatermark() {
+        auto& f = m_fields->self();
+        auto text = Mod::get()->getSettingValue<std::string>("watermark-text");
+        bool want = enabled() && Mod::get()->getSettingValue<bool>("watermark-enabled") &&
+                    !m_isPlatformer && m_percentageLabel && m_percentageLabel->isVisible() && !text.empty();
+        if (!want) {
+            if (f.watermark) f.watermark->setVisible(false);
+            return;
+        }
+        if (!f.watermark) {
+            f.watermark = CCLabelBMFont::create("", "chatFont.fnt");
+            f.watermark->setAnchorPoint({.5f, .5f});
+            f.watermark->setScale(.43f);
+            f.watermark->setColor({235, 242, 250});
+            f.watermark->setOpacity(205);
+            this->addChild(f.watermark, 1002);
+        }
+        if (f.watermarkText != text) {
+            f.watermark->setString(text.c_str());
+            f.watermarkText = std::move(text);
+        }
+        auto size = m_percentageLabel->getContentSize();
+        auto world = m_percentageLabel->convertToWorldSpace({size.width * .5f, 0.f});
+        auto local = this->convertToNodeSpace(world);
+        local.y -= 11.f;
+        f.watermark->setPosition(local);
+        f.watermark->setVisible(true);
+    }
     void refreshHUD() {
+        refreshWatermark();
         auto& f = m_fields->self();
         if (!enabled() || !Mod::get()->getSettingValue<bool>("show-hud")) {
             if (f.hud) f.hud->setVisible(false);
@@ -378,6 +459,9 @@ public:
                 // next take starts there rather than forcing a full-level run.
                 f.tape.clear();
                 f.completeTape = false;
+                f.importedGdr2 = false;
+                f.sourceLevelId = 0;
+                f.sourceLevelName.clear();
                 setStatus(m_isPracticeMode ? "PRACTICE REC | retry checkpoint"
                                            : "RECORDING | try again",
                           m_isPracticeMode ? "Take restarted at your last checkpoint"
@@ -434,6 +518,9 @@ public:
         }
         if (request == Request::Record) {
             f.completeTape = false;
+            f.importedGdr2 = false;
+            f.sourceLevelId = 0;
+            f.sourceLevelName.clear();
             f.tape.clear();
             f.results.clear();
             ensureSounds();
@@ -662,6 +749,70 @@ public:
 };
 
 
+bool importGDR2File(std::filesystem::path const& path, bool bindToCurrent,
+                    std::string& error, std::string& summary) {
+    std::error_code ec;
+    auto size = std::filesystem::file_size(path, ec);
+    if (ec || size < 3 || size > 32u * 1024u * 1024u) {
+        error = "Could not read the GDR2 file, or the file is too large";
+        return false;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) { error = "Could not open the selected GDR2 file"; return false; }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!in) { error = "The selected GDR2 file could not be read completely"; return false; }
+
+    auto macro = fw::parseGDR2(bytes, error);
+    if (!macro) return false;
+
+    fw::Route route;
+    route.name = macro->levelName.empty() ? "Imported GDR2" : macro->levelName;
+    route.endTick = macro->endTick;
+    route.tape = std::move(macro->tape);
+    route.importedGdr2 = true;
+    route.sourceLevelId = macro->levelId;
+    route.sourceLevelName = macro->levelName;
+
+    FWPlayLayer* play = FWPlayLayer::current();
+    if (bindToCurrent) {
+        if (!play || !play->m_level) {
+            error = "Open a level before importing from the pause menu";
+            return false;
+        }
+        if (play->active()) {
+            error = "Stop the current recording, scan or replay before importing";
+            return false;
+        }
+        if (macro->levelId != 0) {
+            auto currentId = static_cast<std::uint64_t>(play->m_level->m_levelID.value());
+            if (currentId != macro->levelId) {
+                error = fmt::format("This macro is for level ID {}, not {}", macro->levelId, currentId);
+                return false;
+            }
+        } else if (!macro->levelName.empty() &&
+                   lowerAscii(macro->levelName) != lowerAscii(play->m_level->m_levelName.c_str())) {
+            error = fmt::format("This macro is for '{}', not '{}'", macro->levelName,
+                                play->m_level->m_levelName.c_str());
+            return false;
+        }
+        route.fingerprint = levelFingerprint(play->m_level);
+        route.name = play->m_level->m_levelName.c_str();
+        route.practiceMode = play->m_isPracticeMode;
+    } else if (macro->levelId == 0 && macro->levelName.empty()) {
+        error = "This GDR2 has no level ID or level name; import it from that level's pause menu instead";
+        return false;
+    }
+
+    saveRoute(route);
+    g_armed = Request::None;
+    if (bindToCurrent && play) play->adoptImportedRoute(route);
+    summary = fmt::format("{} inputs | {} | 240 TPS{}", route.tape.size(), route.name,
+                          macro->hasInputExtensions ? " | custom physics extensions skipped" : "");
+    error.clear();
+    return true;
+}
+
 // The same custom control panel is available from the title screen and pause menu.
 namespace {
 CCMenuItemSpriteExtra* textButton(const char* text, float width, float height,
@@ -754,8 +905,50 @@ public:
     }
 };
 
+class WatermarkPopup : public Popup {
+    static constexpr float W = 300.f, H = 142.f;
+    TextInput* m_input{};
+    bool init() {
+        if (!Popup::init(W, H)) return false;
+        setTitle("Watermark text");
+        auto hint = CCLabelBMFont::create("Shown directly under the in-game percentage.", "chatFont.fnt");
+        hint->setScale(.68f);
+        hint->setColor({187, 222, 238});
+        hint->setPosition({W * .5f, 103.f});
+        m_mainLayer->addChild(hint);
+
+        m_input = TextInput::create(250.f, "Watermark text", "chatFont.fnt");
+        m_input->setMaxCharCount(48);
+        m_input->setCommonFilter(CommonFilter::Any);
+        m_input->setScale(.86f);
+        m_input->setString(Mod::get()->getSettingValue<std::string>("watermark-text"), false);
+        m_input->setCallback([](std::string const& value) {
+            Mod::get()->setSettingValue<std::string>("watermark-text", value.substr(0, 48));
+        });
+        m_input->setPosition({W * .5f, 68.f});
+        m_mainLayer->addChild(m_input);
+
+        auto reset = textButton("Reset to FDL Counter", 174.f, 24.f, this,
+            menu_selector(WatermarkPopup::onReset));
+        reset->setPosition(m_buttonMenu->convertToNodeSpace(m_mainLayer->convertToWorldSpace({W * .5f, 27.f})));
+        m_buttonMenu->addChild(reset);
+        return true;
+    }
+    void onReset(CCObject*) {
+        Mod::get()->setSettingValue<std::string>("watermark-text", "FDL Counter");
+        if (m_input) m_input->setString("FDL Counter", false);
+    }
+public:
+    static WatermarkPopup* create() {
+        auto p = new WatermarkPopup;
+        if (p->init()) { p->autorelease(); return p; }
+        delete p;
+        return nullptr;
+    }
+};
+
 class FWControlsPopup : public Popup {
-    static constexpr float W = 350.f, H = 252.f;
+    static constexpr float W = 350.f, H = 300.f;
     bool m_fromPause{};
     CCLabelBMFont* m_routeInfo{};
     CCLabelBMFont* m_message{};
@@ -765,6 +958,7 @@ class FWControlsPopup : public Popup {
     CCLabelBMFont* m_markerLabel{};
     CCLabelBMFont* m_dingLabel{};
     CCLabelBMFont* m_hudLabel{};
+    CCLabelBMFont* m_watermarkLabel{};
     CCLabelBMFont* m_scaleValue{};
     void add(CCMenuItemSpriteExtra* item, float x, float y) {
         item->setPosition(m_buttonMenu->convertToNodeSpace(m_mainLayer->convertToWorldSpace({x, y})));
@@ -801,6 +995,7 @@ class FWControlsPopup : public Popup {
         m_markerLabel->setString(mod->getSettingValue<bool>("show-markers") ? "Markers ON" : "Markers OFF");
         m_dingLabel->setString(mod->getSettingValue<bool>("ding-enabled") ? "Dings ON" : "Dings OFF");
         m_hudLabel->setString(mod->getSettingValue<bool>("show-hud") ? "HUD ON" : "HUD OFF");
+        m_watermarkLabel->setString(mod->getSettingValue<bool>("watermark-enabled") ? "Watermark ON" : "Watermark OFF");
         m_scaleValue->setString(fmt::format("{:.2f}", mod->getSettingValue<double>("hud-scale")).c_str());
     }
     bool init(bool pause) {
@@ -808,39 +1003,42 @@ class FWControlsPopup : public Popup {
         m_fromPause = pause;
         setTitle("Frame Window Counter");
         ensureSounds();
-        m_routeInfo = label("", W/2.f, 219.f, .75f, {187,222,238});
+        m_routeInfo = label("", W/2.f, 268.f, .75f, {187,222,238});
         m_message = label(pause ? "Select an action, then close and Resume."
                                 : "Choose an action, then enter the level.",
-                          W/2.f, 32.f, .73f, {255,245,126});
+                          W/2.f, 22.f, .70f, {255,245,126});
         if (!pause && g_armed != Request::None)
             m_message->setString("An action is armed. Stop cancels it.");
-        button("Record", 68.f, 190.f, 97.f, menu_selector(FWControlsPopup::onRecord));
-        button("Scan", 175.f, 190.f, 97.f, menu_selector(FWControlsPopup::onScan));
-        button("Replay", 282.f, 190.f, 97.f, menu_selector(FWControlsPopup::onReplay), nullptr, {135,237,142});
-        button("Stop", 81.f, 160.f, 119.f, menu_selector(FWControlsPopup::onStop), nullptr, {254,97,81});
-        button("Export CSV", 244.f, 160.f, 164.f, menu_selector(FWControlsPopup::onCSV));
+        button("Record", 68.f, 238.f, 97.f, menu_selector(FWControlsPopup::onRecord));
+        button("Scan", 175.f, 238.f, 97.f, menu_selector(FWControlsPopup::onScan));
+        button("Replay", 282.f, 238.f, 97.f, menu_selector(FWControlsPopup::onReplay), nullptr, {135,237,142});
+        button("Import GDR2", 68.f, 208.f, 114.f, menu_selector(FWControlsPopup::onImport));
+        button("Stop", 175.f, 208.f, 80.f, menu_selector(FWControlsPopup::onStop), nullptr, {254,97,81});
+        button("Export CSV", 282.f, 208.f, 97.f, menu_selector(FWControlsPopup::onCSV));
 
-        label("Analysis speed", 15.f, 130.f, .82f, {237,242,250}, true);
-        button("-", 155.f, 130.f, 30.f, menu_selector(FWControlsPopup::onSpeedDown));
-        m_speedValue = label("", 201.f, 130.f, .9f);
-        button("+", 245.f, 130.f, 30.f, menu_selector(FWControlsPopup::onSpeedUp));
-        button("1x", 302.f, 130.f, 64.f, menu_selector(FWControlsPopup::onSpeedReset));
+        label("Analysis speed", 15.f, 177.f, .82f, {237,242,250}, true);
+        button("-", 155.f, 177.f, 30.f, menu_selector(FWControlsPopup::onSpeedDown));
+        m_speedValue = label("", 201.f, 177.f, .9f);
+        button("+", 245.f, 177.f, 30.f, menu_selector(FWControlsPopup::onSpeedUp));
+        button("1x", 302.f, 177.f, 64.f, menu_selector(FWControlsPopup::onSpeedReset));
 
-        label("Scan range (+/-)", 15.f, 103.f, .82f, {237,242,250}, true);
-        button("-", 155.f, 103.f, 30.f, menu_selector(FWControlsPopup::onRadiusDown));
-        m_radiusValue = label("", 201.f, 103.f, .9f);
-        button("+", 245.f, 103.f, 30.f, menu_selector(FWControlsPopup::onRadiusUp));
-        label("frames", 302.f, 103.f, .74f, {187,222,238});
+        label("Scan range (+/-)", 15.f, 150.f, .82f, {237,242,250}, true);
+        button("-", 155.f, 150.f, 30.f, menu_selector(FWControlsPopup::onRadiusDown));
+        m_radiusValue = label("", 201.f, 150.f, .9f);
+        button("+", 245.f, 150.f, 30.f, menu_selector(FWControlsPopup::onRadiusUp));
+        label("frames", 302.f, 150.f, .74f, {187,222,238});
 
-        button("Releases ON", 68.f, 76.f, 105.f, menu_selector(FWControlsPopup::onReleases), &m_releaseLabel);
-        button("Markers ON", 175.f, 76.f, 105.f, menu_selector(FWControlsPopup::onMarkers), &m_markerLabel);
-        button("Dings ON", 282.f, 76.f, 105.f, menu_selector(FWControlsPopup::onDings), &m_dingLabel);
-        button("HUD ON", 49.f, 49.f, 67.f, menu_selector(FWControlsPopup::onHUD), &m_hudLabel);
-        button("-", 105.f, 49.f, 26.f, menu_selector(FWControlsPopup::onScaleDown));
-        m_scaleValue = label("", 142.f, 49.f, .75f);
-        button("+", 179.f, 49.f, 26.f, menu_selector(FWControlsPopup::onScaleUp));
-        button("Sounds...", 269.f, 49.f, 133.f, menu_selector(FWControlsPopup::onSounds));
-        label("240 TPS analysis runs only - normal gameplay unchanged", W / 2.f, 12.f, .61f, {187,222,238});
+        button("Releases ON", 68.f, 121.f, 105.f, menu_selector(FWControlsPopup::onReleases), &m_releaseLabel);
+        button("Markers ON", 175.f, 121.f, 105.f, menu_selector(FWControlsPopup::onMarkers), &m_markerLabel);
+        button("Dings ON", 282.f, 121.f, 105.f, menu_selector(FWControlsPopup::onDings), &m_dingLabel);
+        button("HUD ON", 49.f, 93.f, 67.f, menu_selector(FWControlsPopup::onHUD), &m_hudLabel);
+        button("-", 105.f, 93.f, 26.f, menu_selector(FWControlsPopup::onScaleDown));
+        m_scaleValue = label("", 142.f, 93.f, .75f);
+        button("+", 179.f, 93.f, 26.f, menu_selector(FWControlsPopup::onScaleUp));
+        button("Sounds...", 269.f, 93.f, 133.f, menu_selector(FWControlsPopup::onSounds));
+        button("Watermark ON", 82.f, 64.f, 124.f, menu_selector(FWControlsPopup::onWatermark), &m_watermarkLabel);
+        button("Edit text...", 250.f, 64.f, 132.f, menu_selector(FWControlsPopup::onWatermarkText));
+        label("240 TPS analysis only - normal gameplay unchanged", W / 2.f, 10.f, .58f, {187,222,238});
         updateRouteLabel();
         updateSettings();
         return true;
@@ -869,6 +1067,32 @@ class FWControlsPopup : public Popup {
         }
     }
     void onRecord(CCObject*) { dispatch(Request::Record); }
+    void onImport(CCObject*) {
+        std::error_code ec;
+        std::filesystem::create_directories(Mod::get()->getSaveDir(), ec);
+        geode::utils::file::FilePickOptions options;
+        options.defaultPath = Mod::get()->getSaveDir();
+        options.filters.push_back({"GDR2 macro", {".gdr2"}});
+        bool bindToCurrent = m_fromPause;
+        async::spawn(geode::utils::file::pick(geode::utils::file::PickMode::OpenFile, std::move(options)),
+            [bindToCurrent](geode::utils::file::PickResult result) {
+                if (result.isErr()) {
+                    FLAlertLayer::create("GDR2 import", result.unwrapErr().c_str(), "OK")->show();
+                    return;
+                }
+                auto selected = result.unwrap();
+                if (!selected) return;
+                std::string error, summary;
+                if (!importGDR2File(*selected, bindToCurrent, error, summary)) {
+                    FLAlertLayer::create("GDR2 import failed", error.c_str(), "OK")->show();
+                    return;
+                }
+                auto note = summary + (bindToCurrent
+                    ? "\nBound to the currently open level and mode."
+                    : "\nEnter the matching level, then choose Scan or Replay.");
+                FLAlertLayer::create("GDR2 imported", note.c_str(), "OK")->show();
+            });
+    }
     void onScan(CCObject*) { dispatch(Request::Scan); }
     void onReplay(CCObject*) { dispatch(Request::Replay); }
     void onStop(CCObject*) { dispatch(Request::Stop); }
@@ -910,6 +1134,8 @@ class FWControlsPopup : public Popup {
     void onMarkers(CCObject*) { toggle("show-markers"); }
     void onDings(CCObject*) { toggle("ding-enabled"); }
     void onHUD(CCObject*) { toggle("show-hud"); }
+    void onWatermark(CCObject*) { toggle("watermark-enabled"); }
+    void onWatermarkText(CCObject*) { if (auto popup = WatermarkPopup::create()) popup->show(); }
     void scale(double amount) {
         double n = Mod::get()->getSettingValue<double>("hud-scale");
         Mod::get()->setSettingValue<double>("hud-scale", std::clamp(n + amount, .4, 1.3));

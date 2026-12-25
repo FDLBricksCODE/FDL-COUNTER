@@ -6,9 +6,9 @@
   },
   "id": "fdlbricks.frame-window-counter",
   "name": "Frame Window Counter",
-  "version": "v0.3.0",
+  "version": "v0.4.0",
   "developer": "FDLBricks",
-  "description": "240 TPS timing-window analysis with a tintable 120x120 circle sprite, practice-checkpoint recording, seven grouped counters and MP3 cues.",
+  "description": "240 TPS frame-window analysis with GDR2 macro import, practice recording, a tintable circle HUD, MP3 cues and a customizable watermark.",
   "settings": {
     "enabled": {
       "type": "bool",
@@ -44,6 +44,18 @@
       "type": "bool",
       "name": "Show HUD",
       "default": true
+    },
+    "watermark-enabled": {
+      "type": "bool",
+      "name": "Show watermark",
+      "default": true,
+      "description": "Show the customizable watermark directly underneath the in-game percentage."
+    },
+    "watermark-text": {
+      "type": "string",
+      "name": "Watermark text",
+      "default": "FDL Counter",
+      "description": "Text displayed underneath the in-game percentage. You can also edit it from the FW popup."
     },
     "show-markers": {
       "type": "bool",

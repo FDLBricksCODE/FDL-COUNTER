@@ -62,12 +62,13 @@ int main() {
            groups[3].sound=="d4.mp3" && groups[4].sound=="d56.mp3" && groups[5].sound=="d78.mp3" && groups[6].sound=="d912.mp3");
     auto h=fingerprint("Level 1","abc","123");
     assert(h!=fingerprint("Level 1","def","123") && h!=fingerprint("Level 1","abc","124"));
-    Route route{h,"Level \"1\"",100,tape,scan.results(),true};
+    Route route{h,"Level \"1\"",100,tape,scan.results(),true,true,42,"Level \"1\""};
     std::stringstream encoded;
     assert(writeRoute(encoded,route));
     auto restored=readRoute(encoded);
     assert(restored && restored->fingerprint==h && restored->name==route.name && restored->tape==tape &&
-           restored->endTick==100 && restored->windows.size()==tape.size() && restored->practiceMode);
+           restored->endTick==100 && restored->windows.size()==tape.size() && restored->practiceMode &&
+           restored->importedGdr2 && restored->sourceLevelId==42 && restored->sourceLevelName==route.sourceLevelName);
     for (auto const& w:restored->windows) assert(w && w->width()==6);
     route.windows.clear();
     std::stringstream unscanned;
@@ -76,7 +77,16 @@ int main() {
     assert(restoredUnscanned && restoredUnscanned->windows.empty() && restoredUnscanned->practiceMode);
     std::istringstream legacy("FWC2-2.2081 123 \"x\" 100 2 0\n10 1 1 1 0\n20 1 1 0 0\n");
     auto legacyRoute = readRoute(legacy);
-    assert(legacyRoute && !legacyRoute->practiceMode && legacyRoute->tape.size() == 2);
+    assert(legacyRoute && !legacyRoute->practiceMode && !legacyRoute->importedGdr2 && legacyRoute->tape.size() == 2);
+    std::istringstream legacy3("FWC3-2.2081 123 \"x\" 100 2 0 1\n10 1 1 1 0\n20 1 1 0 0\n");
+    auto legacy3Route = readRoute(legacy3);
+    assert(legacy3Route && legacy3Route->practiceMode && !legacy3Route->importedGdr2);
+    Route pendingGDR2{0,"Test Level",100,tape,{},false,true,42,"Test Level"};
+    std::stringstream pendingEncoded;
+    assert(writeRoute(pendingEncoded,pendingGDR2));
+    auto pendingRestored = readRoute(pendingEncoded);
+    assert(pendingRestored && pendingRestored->fingerprint==0 && pendingRestored->importedGdr2 &&
+           pendingRestored->sourceLevelId==42 && pendingRestored->sourceLevelName=="Test Level");
     std::istringstream invalid("FWC2-2.2081 123 \"x\" 100 2 0\n20 1 1 1 0\n10 1 1 0 0\n");
     assert(!readRoute(invalid));
     std::istringstream duplicate("FWC2-2.2081 123 \"x\" 100 2 0\n10 1 1 1 0\n20 1 1 1 0\n");
